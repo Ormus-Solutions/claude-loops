@@ -1,0 +1,19 @@
+# claude-loops settings. Copy to loops.conf in the loops folder. Sourced as
+# bash by lib/common.sh, so quote values with spaces.
+
+# Daily cap in USD over all loops. LOOPS_BUDGET_CAP in the environment of one
+# run wins over this line. Default without a file: 30.
+LOOPS_BUDGET_CAP=30
+
+# 1 = every run_claude call starts without the user's MCP servers, hooks,
+# plugins and settings (--strict-mcp-config, --setting-sources ""). A loop
+# names the MCP servers it needs with LOOP_MCP. Default: 0.
+RUN_CLAUDE_STRICT=0
+
+# One program to run when a loop fails, is stopped, hits a usage limit or
+# calls loop_alert. It gets two arguments: the loop name and the text.
+# A path or a command name, no arguments. Unset: alerts are only logged.
+#LOOPS_NOTIFY_CMD="$HOME/bin/my-notify"
+
+# Folders to put first on PATH, for a claude (or node) that cron cannot find.
+#LOOPS_PATH="$HOME/.local/bin"

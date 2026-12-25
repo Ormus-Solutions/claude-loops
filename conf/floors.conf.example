@@ -1,0 +1,4 @@
+# Per-loop floors. Copy to floors.conf in the loops folder.
+# One "loop usd" pair per line. A loop named here still runs after the daily
+# cap is reached, as long as its own spend today is under its floor.
+# git-digest 2

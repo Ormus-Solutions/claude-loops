@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# loops: control the claude-loops on this machine.
+#   loops status         pause state, stopped and waiting loops, today's spend,
+#                        last tick and last claude run per loop
+#   loops pause          stop every loop at its next tick
+#   loops resume         let them run again
+#   loops resume <loop>  clear one loop's failure breaker and usage limit wait
+#   loops ledger         today's ledger rows and sums
+#   loops rank [N]       loops ranked by ledger spend over the last N days
+#                        (today included; default 7)
+# Reads and writes only files under LOOPS_DIR (default: the folder this
+# command is installed in).
+
+# The library sets "set -euo pipefail", LOOPS_DIR, the cap and the pause file.
+# shellcheck source=lib/common.sh
+source "$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")/lib/common.sh"
+
+COST_RX='^[0-9]*[.]?[0-9]+([eE][-+]?[0-9]+)?$'
+
+# loop_names: every folder with a run.sh, and every folder under logs/.
+loop_names() {
+    local p
+    for p in "$LOOPS_DIR"/*/run.sh "$LOOPS_DIR"/logs/*/; do
+        [[ -e "$p" ]] || continue
+        if [[ "$p" == */run.sh ]]; then basename "$(dirname "$p")"; else basename "$p"; fi
+    done | LC_ALL=C sort -u
+}
+
+# rank_report <N>: spend per loop over today and the N-1 dates before it.
+# Skips missing ledger files and rows whose cost is not a number.
+rank_report() {
+    local n="$1" i d first="" last="" files=() seen=""
+    for (( i = n - 1; i >= 0; i-- )); do
+        d=$(date -d "today -$i day" +%F)
+        [[ -z "$first" ]] && first="$d"
+        last="$d"
+        [[ -f "$LEDGER_DIR/$d.tsv" ]] && files+=("$LEDGER_DIR/$d.tsv")
+    done
+    echo "Loop spend, ledger $first to $last (${#files[@]} of $n dates have a ledger file)"
+    if (( ${#files[@]} )); then
+        # Rows sort by USD, highest first; the TOTAL row carries key -1 so it sorts last.
+        awk -F'\t' -v rx="$COST_RX" '
+            $3 ~ rx {
+                usd[$2] += $3; runs[$2]++; if ($3 + 0 == 0) zero[$2]++; total += $3
+            }
+            END {
+                for (l in usd)
+                    printf "%.6f\t%s\t%.2f\t%.1f\t%d\t%d\n", usd[l], l, usd[l],
+                        (total > 0 ? usd[l] / total * 100 : 0), runs[l], zero[l]
+                printf "-1\tTOTAL\t%.2f\n", total
+            }' "${files[@]}" \
+        | LC_ALL=C sort -t$'\t' -k1,1gr -k2,2 \
+        | awk -F'\t' 'BEGIN { printf "  %-22s %10s %7s %6s %10s\n", "LOOP", "USD", "SHARE", "RUNS", "ZERO-COST" }
+                      $2 == "TOTAL" { printf "TOTAL $%s\n", $3; next }
+                      { printf "  %-22s %10s %6s%% %6d %10d\n", $2, "$" $3, $4, $5, $6 }'
+        seen=$(awk -F'\t' -v rx="$COST_RX" '$3 ~ rx {print $2}' "${files[@]}" | LC_ALL=C sort -u)
+    else
+        echo "  no ledger rows in this window"
+        echo "TOTAL \$0.00"
+    fi
+    local idle
+    idle=$(loop_names | LC_ALL=C comm -23 - <(printf '%s\n' "$seen" | sed '/^$/d') \
+        | paste -sd, - | sed 's/,/, /g')
+    echo "Loops with no ledger rows in this window: ${idle:-none}"
+}
+
+case "${1:-status}" in
+    pause)
+        mkdir -p "$LOOPS_DIR"
+        date '+%F %T' > "$PAUSE_FILE"
+        echo "Loops PAUSED. Resume with: loops resume"
+        ;;
+    resume)
+        if [[ -n "${2:-}" ]]; then
+            [[ "$2" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] || { echo "loops: not a loop name: $2" >&2; exit 1; }
+            rm -f "$LOOPS_DIR/logs/$2/.paused" "$LOOPS_DIR/logs/$2/.fail_streak" \
+                  "$LOOPS_DIR/logs/$2/.limit" "$LOOPS_DIR/logs/$2/.limit_until"
+            echo "Loop $2 resumed."
+        else
+            rm -f "$PAUSE_FILE"
+            echo "Loops resumed."
+        fi
+        ;;
+    ledger)
+        f="$LEDGER_DIR/$(date +%F).tsv"
+        if [[ -f "$f" ]]; then
+            { printf 'TIME\tLOOP\tCOST\tBILLING\n'; cat "$f"; } | column -t -s$'\t'
+            echo
+            awk -F'\t' '
+                {src = ($4 == "" ? "notional" : $4); s[src] += $3; t += $3}
+                END {
+                    printf "  notional (subscription, no invoice)  $%.2f\n", s["notional"]+0
+                    printf "  api (real money)                     $%.2f\n", s["api"]+0
+                    printf "  TOTAL                                $%.2f\n", t+0
+                }' "$f"
+        else
+            echo "No spend recorded today."
+        fi
+        ;;
+    status)
+        if [[ -f "$PAUSE_FILE" ]]; then
+            echo "State: PAUSED (since $(cat "$PAUSE_FILE"))"
+        else
+            echo "State: active"
+        fi
+        stopped=$(for p in "$LOOPS_DIR"/logs/*/.paused; do if [[ -f "$p" ]]; then basename "$(dirname "$p")"; fi; done | tr '\n' ' ')
+        echo "Stopped after repeated failures: ${stopped:-none}${stopped:+(loops resume <loop>)}"
+        limited=$(for p in "$LOOPS_DIR"/logs/*/.limit; do if [[ -f "$p" ]]; then basename "$(dirname "$p")"; fi; done | tr '\n' ' ')
+        echo "Waiting on a usage limit reset:  ${limited:-none}"
+        f="$LEDGER_DIR/$(date +%F).tsv"
+        spent=0; notional=0; api=0
+        if [[ -f "$f" ]]; then
+            spent=$(awk -F'\t' '{s+=$3} END{printf "%.2f", s+0}' "$f")
+            notional=$(awk -F'\t' '{if (($4 == "" ? "notional" : $4) == "notional") s+=$3} END{printf "%.2f", s+0}' "$f")
+            api=$(awk -F'\t' '{if ($4 == "api") s+=$3} END{printf "%.2f", s+0}' "$f")
+        fi
+        echo "Spend today: \$$spent / \$$BUDGET_CAP_USD"
+        echo "  notional (subscription): \$$notional"
+        echo "  api (real money):        \$$api"
+        echo
+        echo "Loops (last tick, last claude run):"
+        names=$(loop_names)
+        if [[ -z "$names" ]]; then
+            echo "  none yet"
+        fi
+        for loop in $names; do
+            tick="never"
+            hb="$LOOPS_DIR/logs/$loop/.heartbeat"
+            [[ -f "$hb" ]] && tick=$(date -r "$hb" '+%F %T')
+            last=""
+            for p in "$LOOPS_DIR/logs/$loop"/*.json; do
+                [[ -f "$p" ]] && last="$p"
+            done
+            if [[ -n "$last" ]]; then last=$(basename "$last" .json); else last="never"; fi
+            printf '  %-22s tick %-19s  run %s\n' "$loop" "$tick" "$last"
+        done
+        ;;
+    rank)
+        n="${2:-7}"
+        [[ "$n" =~ ^[1-9][0-9]*$ ]] || { echo "usage: loops rank [N]" >&2; exit 1; }
+        rank_report "$n"
+        ;;
+    *)
+        echo "usage: loops [status|pause|resume [loop]|ledger|rank [N]]" >&2
+        exit 1
+        ;;
+esac

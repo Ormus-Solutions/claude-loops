@@ -1,0 +1,2 @@
+# url<TAB>expected HTTP status. 000 means no answer at all.
+https://example.com/	200

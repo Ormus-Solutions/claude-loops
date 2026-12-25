@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# A stand-in for the claude CLI. It calls no model.
+#   FAKE_CLAUDE_ARGV  file that gets the arguments, one per line
+#   FAKE_CLAUDE_MCP   file that gets a copy of the --mcp-config file
+#   FAKE_CLAUDE_JSON  what to print instead of the fixed result below
+#   FAKE_CLAUDE_ERR   text to print on stderr
+#   FAKE_CLAUDE_RC    exit status (default 0)
+if [[ -n "${FAKE_CLAUDE_ARGV:-}" ]]; then printf '%s\n' "$@" > "$FAKE_CLAUDE_ARGV"; fi
+if [[ -n "${FAKE_CLAUDE_MCP:-}" ]]; then
+    prev=""
+    for a in "$@"; do
+        if [[ "$prev" == "--mcp-config" ]]; then cp "$a" "$FAKE_CLAUDE_MCP"; fi
+        prev="$a"
+    done
+fi
+if [[ -n "${FAKE_CLAUDE_ERR:-}" ]]; then printf '%s\n' "$FAKE_CLAUDE_ERR" >&2; fi
+if [[ -n "${FAKE_CLAUDE_JSON+x}" ]]; then
+    printf '%s\n' "$FAKE_CLAUDE_JSON"
+else
+    printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"fake result","total_cost_usd":0.25}'
+fi
+exit "${FAKE_CLAUDE_RC:-0}"

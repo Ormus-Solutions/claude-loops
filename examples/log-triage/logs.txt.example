@@ -1,0 +1,2 @@
+# One absolute path of a log file per line.
+# /var/log/syslog
