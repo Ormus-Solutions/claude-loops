@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # git-digest: one short written summary a day of what was committed in the
 # repos listed in repos.txt. The script reads git itself; the model gets the
-# log as text and no tools, because commit messages are untrusted input.
+# log as text, because commit messages are untrusted input. The run has no
+# built-in tools (LOOP_TOOLS="") and is strict with an empty LOOP_MCP, so it
+# loads no MCP server from your set-up.
 # No commits in the window means no model call and no cost.
 # shellcheck source=lib/common.sh
 source "${LOOPS_DIR:-$HOME/loops}/lib/common.sh"
@@ -43,7 +45,7 @@ $text"
 
 mkdir -p "$DIR/reports"
 report="$DIR/reports/$(date +%F).md"
-if LOOP_TOOLS="" LOOP_MAX_TURNS=1 run_claude git-digest "$PROMPT" > "$report.tmp"; then
+if LOOP_STRICT=1 LOOP_MCP="" LOOP_TOOLS="" LOOP_MAX_TURNS=1 run_claude git-digest "$PROMPT" > "$report.tmp"; then
     mv "$report.tmp" "$report"
     log "git-digest: wrote $report"
 else

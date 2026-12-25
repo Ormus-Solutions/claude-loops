@@ -170,7 +170,8 @@ ledger_add() {
 #   LOOP_MODEL=..     model alias or id (default: sonnet).
 #   LOOP_MAX_TURNS=.. --max-turns (default: 40; empty leaves the flag out).
 #   LOOP_TOOLS=..     built-in tools only (--tools), e.g. "Read,Glob,Grep".
-#                     Set but empty means no tools at all.
+#                     Set but empty means no built-in tools. MCP tools
+#                     stay unless the run is strict.
 #   LOOP_ALLOW=..     newline-separated allow rules. The run leaves bypass for
 #                     --permission-mode dontAsk: what is not allowed is denied,
 #                     never prompted.
@@ -202,7 +203,7 @@ run_claude() {
 
     local strict="${LOOP_STRICT:-$RUN_CLAUDE_STRICT}" fenced=0 stop="" guard_json="" mcp_file="" a s
     local -a safe=() pass=() settings=() allow=()
-    # ${VAR+x}: LOOP_TOOLS="" is a real setting (no tools at all).
+    # ${VAR+x}: LOOP_TOOLS="" is a real setting (no built-in tools).
     if [[ "${LOOP_NO_SEND:-0}" == "1" || -n "${LOOP_TOOLS+x}" || -n "${LOOP_ALLOW:-}" ]]; then
         fenced=1
     fi

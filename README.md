@@ -17,24 +17,11 @@
 - You cannot say what yesterday cost, or which loop cost it.
 
 claude-loops is a small bash library that every loop script sources. It puts a
-gate in front of each run and a ledger behind it.
+gate in front of each run and a ledger behind it. It is for a person who runs
+Claude Code headless (`claude -p`) from cron on a Linux machine of their own.
 
-## What you get
-
-| Part | What it does |
-|---|---|
-| `guard <loop>` | Skips the run when loops are paused, when the loop was stopped by the breaker, while a usage limit wait is open, on battery, or when today's spend reached the cap |
-| `run_claude <loop> <prompt>` | Runs `claude -p`, saves the run's JSON, writes its cost to the ledger, prints the result text |
-| Ledger | One TSV per day: `time, loop, usd, billing source` |
-| Daily cap | USD over all loops, default 30, `LOOPS_BUDGET_CAP` in the environment or in `loops.conf` |
-| Floors | A loop named in `floors.conf` still runs past the cap while its own spend is under its floor |
-| Failure breaker | 3 failed runs in a row stop that loop until `loops resume <loop>` |
-| Usage limit wait | A usage limit is not a failure: the loop waits for the reset time read from the output |
-| Strict profile | One switch starts every run without your MCP servers, hooks, plugins and settings |
-| Per-loop fences | `LOOP_TOOLS`, `LOOP_ALLOW`, `LOOP_MCP`, `LOOP_NO_SEND` |
-| Notify hook | One program of yours, run with the loop name and the text |
-| `loops` | `status`, `pause`, `resume`, `ledger`, `rank` |
-| 3 example loops | `watchdog` (no model), `git-digest`, `log-triage` |
+Read this before the first real run: by default a run skips every permission
+check. See [Limits](#limits).
 
 ## Install
 
@@ -55,7 +42,8 @@ loop folders as they are.
 ## Try it without spending anything
 
 `tests/fake-claude` stands in for the CLI: it calls no model and prints one
-fixed result with a cost of 0.25. From the clone:
+fixed result with a cost of 0.25. Use a new shell: the lines below put the
+fake `claude` first on its `PATH`. From the clone:
 
 ```bash
 export LOOPS_DIR=/tmp/loops-demo
@@ -104,6 +92,23 @@ Loops (last tick, last claude run):
   log-triage             tick 2026-12-25 03:08:51  run 2026-12-25_030851
   watchdog               tick never                run never
 ```
+
+## What you get
+
+| Part | What it does |
+|---|---|
+| `guard <loop>` | Skips the run when loops are paused, when the loop was stopped by the breaker, while a usage limit wait is open, on battery, or when today's spend reached the cap |
+| `run_claude <loop> <prompt>` | Runs `claude -p`, saves the run's JSON, writes its cost to the ledger, prints the result text |
+| Ledger | One TSV per day: `time, loop, usd, billing source` |
+| Daily cap | USD over all loops, default 30, `LOOPS_BUDGET_CAP` in the environment or in `loops.conf` |
+| Floors | A loop named in `floors.conf` still runs past the cap while its own spend is under its floor |
+| Failure breaker | 3 failed runs in a row stop that loop until `loops resume <loop>` |
+| Usage limit wait | A usage limit is not a failure: the loop waits for the reset time read from the output |
+| Strict profile | One switch starts every run without your MCP servers, hooks, plugins and settings |
+| Per-loop fences | `LOOP_TOOLS`, `LOOP_ALLOW`, `LOOP_MCP`, `LOOP_NO_SEND` |
+| Notify hook | One program of yours, run with the loop name and the text |
+| `loops` | `status`, `pause`, `resume`, `ledger`, `rank` |
+| 3 example loops | `watchdog` (no model), `git-digest`, `log-triage` |
 
 ## Write a loop
 
@@ -169,7 +174,7 @@ Set these as environment variables on the `run_claude` call.
 |---|---|
 | `LOOP_MODEL` | `--model`. Default `sonnet` |
 | `LOOP_MAX_TURNS` | `--max-turns`. Default 40; empty leaves the flag out; a `--max-turns` among your own arguments wins |
-| `LOOP_TOOLS` | `--tools`: the built-in tools the run may use, for example `Read,Glob,Grep`. Set but empty means no tools |
+| `LOOP_TOOLS` | `--tools`: the built-in tools the run may use, for example `Read,Glob,Grep`. Set but empty means no built-in tools. It does not touch MCP tools: those stay unless the run is strict |
 | `LOOP_ALLOW` | Newline-separated allow rules. The run uses `--permission-mode dontAsk` instead of bypass, so what is not allowed is denied |
 | `LOOP_MCP` | Strict only: names of the MCP servers in `~/.claude.json` to load, separated by spaces. A name that is not there stops the run |
 | `LOOP_NO_SEND` | `1` adds `lib/no-send-guard.sh` as a `PreToolUse` hook and merges your own `--settings` into it, so they cannot replace it. This repo ships no such file; the run is refused until you put an executable hook there |
@@ -199,21 +204,28 @@ fails, the loop goes on.
 | Loop | Model | What it does |
 |---|---|---|
 | `watchdog` | none | Fetches each URL in `urls.tsv` with curl and alerts when the HTTP status is not the expected one |
-| `git-digest` | yes, no tools | Reads `git log` of the repos in `repos.txt` for the last 24 hours and writes a digest to `reports/<date>.md` |
-| `log-triage` | yes, no tools | Sends the lines appended to the files in `logs.txt` since the last run; an answer other than `OK` becomes a report and an alert |
+| `git-digest` | yes, strict, no built-in tools | Reads `git log` of the repos in `repos.txt` for the last 24 hours and writes a digest to `reports/<date>.md` |
+| `log-triage` | yes, strict, no built-in tools | Sends the lines appended to the files in `logs.txt` since the last run; an answer other than `OK` becomes a report and an alert |
 
-Both model loops pass their input as text and set `LOOP_TOOLS=""`: commit
-messages and log lines are written by others, so the model that reads them has
-no tool to act with.
+Both model loops pass their input as text, because commit messages and log
+lines are written by others. Each call sets `LOOP_TOOLS=""`, `LOOP_STRICT=1`
+and an empty `LOOP_MCP`, whatever `loops.conf` and the environment say. Its
+argument list then holds `--tools ""`, `--strict-mcp-config` and
+`--setting-sources ""`, and no `--mcp-config`: no built-in tool, and no MCP
+server or settings file from your set-up. A test asserts that list.
+`claude --help` (2.1.358) names what these flags leave in: "built-in MCP
+servers" under `--strict-mcp-config`, and `--setting-sources` covers the user,
+project and local settings only, not settings managed by an administrator.
+The run still passes `--dangerously-skip-permissions`.
 
 ## Limits
 
+- **By default a run skips every permission check.** Without `LOOP_ALLOW`, `run_claude` passes `--dangerously-skip-permissions`, because nobody is there to answer a prompt. The model can then do what your user can do. `LOOP_TOOLS` and the strict profile take tools and settings away, but they do not turn the checks back on: a run with them and without `LOOP_ALLOW` still has the flag. Only `LOOP_ALLOW` replaces it with `--permission-mode dontAsk`.
 - **Linux only.** It uses GNU `date -d`, `/sys/class/power_supply` and `column`.
 - **Tested with a fake `claude`, on bash 5.3.** No test in this repo calls a model. The argument lists that the strict profile and the fences produce were also given to Claude Code 2.1.358 without a login: its parser took them. What those flags do inside a logged-in run is Claude Code's behaviour, not something this repo tests.
 - **The cap is checked before a run, not during it.** A run that starts under the cap can end over it. `LOOP_MAX_TURNS` is the only limit on one run.
-- **A run without `LOOP_ALLOW` uses `--dangerously-skip-permissions`**, because nobody is there to answer a prompt. The model can then do what your user can do. Use `LOOP_TOOLS`, `LOOP_ALLOW` and the strict profile to narrow that.
 - **No hook for `LOOP_NO_SEND` is shipped.** The knob and the settings merge are tested with a stand-in hook.
-- **On a subscription the ledger is notional.** It measures use, not an invoice.
+- **On a subscription the ledger is notional.** It measures use, not an invoice. `run_claude` writes `notional` on every row, also when Claude Code is billed on an API key; the amount still counts toward the cap.
 - **Only `run_claude` writes the ledger.** Spend outside it is counted only if your script calls `ledger_add`.
 - **No locks.** Two loops that start in the same minute both pass the cap check, and nothing stops two runs of the same loop from overlapping. A run's JSON file is named to the second.
 - **The usage limit is found by matching text.** If Claude Code words it differently, the run counts as a failure and the breaker stops the loop after 3.
@@ -226,14 +238,15 @@ no tool to act with.
 bash scripts/check.sh
 ```
 
-It runs shellcheck on 9 files and 48 tests: each skip reason of `guard`, the
+It runs shellcheck on 9 files and 49 tests: each skip reason of `guard`, the
 ledger rows and sums, the cap and floor arithmetic at their boundaries, the
 argument list for every knob, the breaker, the usage limit wait, the notify
 hook, the `loops` command, the installer and the three example loops.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem, see
+[SECURITY.md](SECURITY.md).
 
 ## License
 
