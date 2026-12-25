@@ -36,6 +36,9 @@ These are the design, not bugs. Each one is from the code.
   holds `--strict-mcp-config` and `--setting-sources ""` and no MCP server or
   settings file from your set-up is loaded. `claude --help` says
   `--strict-mcp-config` keeps "built-in MCP servers", and `--setting-sources`
-  does not cover settings managed by an administrator. `LOOP_TOOLS` alone
+  does not cover settings managed by an administrator. Where an administrator
+  has set a managed MCP file (`managed-mcp.json`), Claude Code 2.1.358 refuses
+  a run that passes `--strict-mcp-config`, so both loops fail there and the
+  breaker stops them after 3 failed runs in a row. `LOOP_TOOLS` alone
   leaves the MCP tools of your set-up in. A loop of yours that reads such text
   and has tools can be steered by it.
