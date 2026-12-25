@@ -39,7 +39,8 @@ gate in front of each run and a ledger behind it.
 ## Install
 
 Linux only. Needs bash, jq, python3, awk, GNU date, `column`, and the Claude
-Code CLI logged in for the user that owns the crontab.
+Code CLI logged in for the user that owns the crontab. The `watchdog` example
+also needs curl, and `git-digest` needs git.
 
 ```bash
 git clone https://github.com/Ormus-Solutions/claude-loops && bash claude-loops/install.sh
