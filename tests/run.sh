@@ -522,6 +522,30 @@ test_example_log_triage() {
     # a file that got shorter is read from its start
     printf 'fresh\n' > "$T/app.log"; sleep 1; "$R/run.sh" 2> /dev/null || die "rc $?"; has "$FAKE_CLAUDE_ARGV" "fresh"
 }
+# The exact flags the two model examples give claude: no built-in tool, and
+# strict with an empty LOOP_MCP, so no MCP server of the user's set-up is
+# loaded, whatever loops.conf and the environment say.
+test_example_model_loops_keep_mcp_servers_out() {
+    install_kit; export LEDGER_DIR="$LOOPS_DIR/ledger"
+    echo '{"mcpServers":{"mail":{"command":"mail-server"}}}' > "$HOME/.claude.json"
+    echo 'RUN_CLAUDE_STRICT=0' > "$LOOPS_DIR/loops.conf"
+    export LOOP_STRICT=0 LOOP_MCP=mail
+    want="--model|sonnet|--output-format|json|--strict-mcp-config|--setting-sources||--disallowedTools"
+    want+="|Monitor,SendMessage,ListAgents,PushNotification,RemoteTrigger,Workflow,CronCreate,CronDelete,CronList,ScheduleWakeup,DesignSync,Artifact,ArtifactComments,ArtifactData"
+    want+="|--tools||--dangerously-skip-permissions|--max-turns|1"
+    git init -q "$T/repo"; echo one > "$T/repo/a.txt"; git -C "$T/repo" add a.txt
+    git -C "$T/repo" -c user.name=Test -c user.email=nobody commit -q -m "add the first file"
+    printf '%s\n' "$T/repo" > "$LOOPS_DIR/git-digest/repos.txt"
+    printf 'boot ok\n' > "$T/app.log"; printf '%s\n' "$T/app.log" > "$LOOPS_DIR/log-triage/logs.txt"
+    for l in git-digest log-triage; do
+        rm -f "$FAKE_CLAUDE_ARGV"
+        "$LOOPS_DIR/$l/run.sh" 2> "$T/err" || die "$l rc $?: $(cat "$T/err")"
+        eq "$(head -n 1 "$FAKE_CLAUDE_ARGV")" "-p" "$l"
+        # the prompt is the second argument; the 14 lines after it are all the flags
+        eq "$(tail -n 14 "$FAKE_CLAUDE_ARGV" | paste -sd'|')" "$want" "$l"
+        eq "$(grep -c -- '^--' "$FAKE_CLAUDE_ARGV")" 8 "$l"
+    done
+}
 test_cap_stops_an_example_loop() {
     install_kit; export LEDGER_DIR="$LOOPS_DIR/ledger"; R="$LOOPS_DIR/log-triage"
     printf 'line\n' > "$T/app.log"; printf '%s\n' "$T/app.log" > "$R/logs.txt"

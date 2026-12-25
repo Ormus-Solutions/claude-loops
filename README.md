@@ -174,7 +174,7 @@ Set these as environment variables on the `run_claude` call.
 |---|---|
 | `LOOP_MODEL` | `--model`. Default `sonnet` |
 | `LOOP_MAX_TURNS` | `--max-turns`. Default 40; empty leaves the flag out; a `--max-turns` among your own arguments wins |
-| `LOOP_TOOLS` | `--tools`: the built-in tools the run may use, for example `Read,Glob,Grep`. Set but empty means no tools |
+| `LOOP_TOOLS` | `--tools`: the built-in tools the run may use, for example `Read,Glob,Grep`. Set but empty means no built-in tools. It does not touch MCP tools: those stay unless the run is strict |
 | `LOOP_ALLOW` | Newline-separated allow rules. The run uses `--permission-mode dontAsk` instead of bypass, so what is not allowed is denied |
 | `LOOP_MCP` | Strict only: names of the MCP servers in `~/.claude.json` to load, separated by spaces. A name that is not there stops the run |
 | `LOOP_NO_SEND` | `1` adds `lib/no-send-guard.sh` as a `PreToolUse` hook and merges your own `--settings` into it, so they cannot replace it. This repo ships no such file; the run is refused until you put an executable hook there |
@@ -204,12 +204,19 @@ fails, the loop goes on.
 | Loop | Model | What it does |
 |---|---|---|
 | `watchdog` | none | Fetches each URL in `urls.tsv` with curl and alerts when the HTTP status is not the expected one |
-| `git-digest` | yes, no tools | Reads `git log` of the repos in `repos.txt` for the last 24 hours and writes a digest to `reports/<date>.md` |
-| `log-triage` | yes, no tools | Sends the lines appended to the files in `logs.txt` since the last run; an answer other than `OK` becomes a report and an alert |
+| `git-digest` | yes, strict, no built-in tools | Reads `git log` of the repos in `repos.txt` for the last 24 hours and writes a digest to `reports/<date>.md` |
+| `log-triage` | yes, strict, no built-in tools | Sends the lines appended to the files in `logs.txt` since the last run; an answer other than `OK` becomes a report and an alert |
 
-Both model loops pass their input as text and set `LOOP_TOOLS=""`: commit
-messages and log lines are written by others, so the model that reads them has
-no tool to act with.
+Both model loops pass their input as text, because commit messages and log
+lines are written by others. Each call sets `LOOP_TOOLS=""`, `LOOP_STRICT=1`
+and an empty `LOOP_MCP`, whatever `loops.conf` and the environment say. Its
+argument list then holds `--tools ""`, `--strict-mcp-config` and
+`--setting-sources ""`, and no `--mcp-config`: no built-in tool, and no MCP
+server or settings file from your set-up. A test asserts that list.
+`claude --help` (2.1.358) names what these flags leave in: "built-in MCP
+servers" under `--strict-mcp-config`, and `--setting-sources` covers the user,
+project and local settings only, not settings managed by an administrator.
+The run still passes `--dangerously-skip-permissions`.
 
 ## Limits
 
@@ -231,7 +238,7 @@ no tool to act with.
 bash scripts/check.sh
 ```
 
-It runs shellcheck on 9 files and 48 tests: each skip reason of `guard`, the
+It runs shellcheck on 9 files and 49 tests: each skip reason of `guard`, the
 ledger rows and sums, the cap and floor arithmetic at their boundaries, the
 argument list for every knob, the breaker, the usage limit wait, the notify
 hook, the `loops` command, the installer and the three example loops.

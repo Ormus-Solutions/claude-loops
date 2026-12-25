@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # log-triage: reads what was appended to the log files in logs.txt since the
 # last run and asks the model whether anything needs a person. A quiet log
-# costs nothing: no new lines, no model call. The model gets the lines as text
-# and no tools, because log lines are untrusted input. A finding is written to
-# reports/ and sent through the notify hook.
+# costs nothing: no new lines, no model call. The model gets the lines as
+# text, because log lines are untrusted input. The run has no built-in tools
+# (LOOP_TOOLS="") and is strict with an empty LOOP_MCP, so it loads no MCP
+# server from your set-up. A finding is written to reports/ and sent through
+# the notify hook.
 # shellcheck source=lib/common.sh
 source "${LOOPS_DIR:-$HOME/loops}/lib/common.sh"
 
@@ -49,7 +51,7 @@ what happened, and the log line that shows it. No preamble.
 
 $text"
 
-answer=$(LOOP_TOOLS="" LOOP_MAX_TURNS=1 run_claude log-triage "$PROMPT") || exit 1
+answer=$(LOOP_STRICT=1 LOOP_MCP="" LOOP_TOOLS="" LOOP_MAX_TURNS=1 run_claude log-triage "$PROMPT") || exit 1
 # The offsets move only after a run that worked, so a failed run reads the
 # same lines again.
 printf '%s' "$new_offsets" > "$OFFSETS"

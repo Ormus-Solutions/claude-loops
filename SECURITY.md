@@ -31,5 +31,11 @@ These are the design, not bugs. Each one is from the code.
   Claude Code CLI does, and the `watchdog` example calls curl on the URLs you
   list.
 - `git-digest` and `log-triage` send text written by others (commit messages,
-  log lines) to the model. They run it with no tools (`LOOP_TOOLS=""`). A loop
-  of yours that reads such text and has tools can be steered by it.
+  log lines) to the model. They run it with no built-in tools
+  (`LOOP_TOOLS=""`) and strict with an empty `LOOP_MCP`, so the argument list
+  holds `--strict-mcp-config` and `--setting-sources ""` and no MCP server or
+  settings file from your set-up is loaded. `claude --help` says
+  `--strict-mcp-config` keeps "built-in MCP servers", and `--setting-sources`
+  does not cover settings managed by an administrator. `LOOP_TOOLS` alone
+  leaves the MCP tools of your set-up in. A loop of yours that reads such text
+  and has tools can be steered by it.
